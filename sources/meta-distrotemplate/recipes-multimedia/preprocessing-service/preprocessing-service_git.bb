@@ -1,11 +1,11 @@
 DESCRIPTION = "Vulkan YUYV to RGB letterbox preprocessing service"
 LICENSE = "CLOSED"
 
-SRC_URI = "git://git@github.com/AyikOzgur/preprocessing-service.git;protocol=ssh;branch=radxa-camera-support \
+SRC_URI = "git://git@github.com/AyikOzgur/preprocessing-service.git;protocol=ssh;branch=main \
            file://preprocessing-service.service"
 
 # Follow the branch while testing, pin to a commit for releases.
-SRCREV = "${AUTOREV}"
+SRCREV = "bb0e7ac8c4439848786c28a72a2066d8a24f0686"
 PV = "1.0+git"
 
 S = "${WORKDIR}/git"
