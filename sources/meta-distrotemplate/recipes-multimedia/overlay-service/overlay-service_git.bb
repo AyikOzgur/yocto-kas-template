@@ -1,11 +1,11 @@
 DESCRIPTION = "Overlay service"
 LICENSE = "CLOSED"
 
-SRC_URI = "gitsm://git@github.com/AyikOzgur/overlay-service.git;protocol=ssh;branch=radxa-camera-support \
+SRC_URI = "gitsm://git@github.com/AyikOzgur/overlay-service.git;protocol=ssh;branch=main \
            file://overlay-service.service"
 
 # Follow the branch while testing, pin to a commit for releases.
-SRCREV = "${AUTOREV}"
+SRCREV = "2ce925a06e0980826111506d772b6d379b31b086"
 PV = "1.0+git"
 
 S = "${WORKDIR}/git"

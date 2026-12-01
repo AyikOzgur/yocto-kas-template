@@ -37,6 +37,8 @@ struct __attribute__((packed)) FrameHeader {
     uint8_t index;
     /// @brief Pixel format, one of the FOURCC_* codes.
     uint32_t fourcc;
+    /// @brief Frame timestamp from v4l2
+    uint64_t timestamp;
 };
 
-static_assert(sizeof(FrameHeader) == 29, "FrameHeader must be 29 bytes");
+static_assert(sizeof(FrameHeader) == 37, "FrameHeader must be 37 bytes");

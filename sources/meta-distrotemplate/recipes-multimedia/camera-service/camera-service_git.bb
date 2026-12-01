@@ -12,7 +12,7 @@ SRC_URI = "git://git@github.com/AyikOzgur/camera-service.git;protocol=ssh;branch
 "
 
 # Follow the branch while testing, pin to a commit for releases.
-SRCREV = "17d2ddb5b4cd245850ec6f399d03af0108c3e7af"
+SRCREV = "02c763f9657e673bf2a058116460699a2330e6cc"
 PV = "1.0+git"
 
 S = "${WORKDIR}/git"

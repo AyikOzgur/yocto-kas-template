@@ -9,7 +9,7 @@ SRC_URI = " \
     file://object-detection-service.service \
 "
 
-SRCREV = "a6406c7ca48463ddf729b4f211a6806297aca3fb"
+SRCREV = "0725a624529fddeb610209c2e8bc447b952b4225"
 
 PV = "1.0+git"
 
