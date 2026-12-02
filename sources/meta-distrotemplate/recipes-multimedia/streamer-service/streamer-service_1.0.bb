@@ -27,8 +27,8 @@ S = "${WORKDIR}"
 # Defaults, can be overridden from local.conf / kas, or at runtime with
 # /var/streamer-service.env (see the unit file).
 STREAMER_PORT ?= "9000"
-# h264 or h265.
-STREAMER_CODEC ?= "h264"
+# h265 or h264. H.265: better picture at the same bitrate, the RK3566 encodes both in hardware.
+STREAMER_CODEC ?= "h265"
 # Max bitrate in kbps, lowered at runtime when the link struggles.
 STREAMER_BITRATE ?= "2000"
 # SRT latency in ms, the receiver's own setting counts too (the larger one is used).
