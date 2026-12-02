@@ -3,11 +3,10 @@
 // Just enough image processing for the Rockchip ISP (RK356x, ISP v2.1, vendor kernel) to get
 // natural colors and a usable exposure without Rockchip's rkaiq:
 // - from libcamera's tuning of the sensor (picked by the sensor subdev name: IMX219, else the
-//   IMX290 family, which the IMX462 is register compatible with): black level, gamma and the
-//   color correction matrix, for the IMX219 interpolated by the color temperature the white
-//   balance implies,
-// - IMX219: defect pixel correction, luma and chroma denoise, sharpening and a little more
-//   saturation, from Rockchip's rkaiq tunings, following the sensor gain (more denoise and less
+//   IMX462): black level, gamma and the color correction matrix, interpolated by the color
+//   temperature the white balance implies,
+// - defect pixel correction, luma and chroma denoise, sharpening and a little more saturation,
+//   from Rockchip's rkaiq tunings, following the sensor gain (more denoise and less
 //   sharpening as the noise grows). Generic, not tuned to a scene; --plain switches them off,
 // - a few times a second from the ISP's 15x15 raw AE statistics: gray world white balance over
 //   the near neutral blocks (ISP gains) and auto exposure (sensor exposure and analogue gain).
@@ -81,10 +80,19 @@ const SensorTuning TUNINGS[] = {
      {{2498, 0.9309f, 0.3599f}, {2911, 0.8682f, 0.4283f}, {2919, 0.8358f, 0.4621f}, {3627, 0.7646f, 0.5327f},
       {4600, 0.6079f, 0.6721f}, {5716, 0.5712f, 0.7017f}, {8575, 0.4331f, 0.8037f}},
      256, true},
-    // libcamera imx290.json (IMX462 Pivariety): black level 60 at 10 bits, rpi.ccm at 3900 K.
+    // libcamera imx462.json (Innomaker CAM-MIPI462RAW calibration; the Arducam Pivariety is the
+    // same sensor): black level 3840 at 16 bits. rpi.ccm averaged per light source (calibrations
+    // a few K apart differ a lot, interpolating between them would jump), rows kept summing to 1;
+    // rpi.awb ct_curve, a point per light source.
     {"", 240,
-     {{3900, {{1.54659f, -0.17707f, -0.36953f}, {-0.51471f, 1.72733f, -0.21262f}, {0.06667f, -0.92279f, 1.85612f}}}},
-     {}, 100, false},
+     {{2880, {{1.97407f, -0.55843f, -0.41563f}, {-0.74892f, 2.34410f, -0.59518f}, {-0.08673f, -1.43053f, 2.51726f}}},
+      {3610, {{1.95706f, -0.64942f, -0.30764f}, {-0.66368f, 2.19154f, -0.52785f}, {-0.07737f, -1.02675f, 2.10412f}}},
+      {4480, {{1.94380f, -0.70413f, -0.23967f}, {-0.58086f, 2.22579f, -0.64493f}, {-0.03022f, -0.92541f, 1.95563f}}},
+      {5690, {{1.94037f, -0.67489f, -0.26548f}, {-0.53349f, 2.11186f, -0.57837f}, {-0.07255f, -0.73044f, 1.80299f}}},
+      {6740, {{1.97324f, -0.45639f, -0.51685f}, {-0.55999f, 2.58263f, -1.02264f}, {-0.15076f, -0.89349f, 2.04425f}}}},
+     {{2820, 0.8648f, 0.3773f}, {2918, 0.8327f, 0.4035f}, {3615, 0.7419f, 0.4767f}, {4490, 0.6299f, 0.5651f},
+      {5675, 0.5612f, 0.6182f}, {6737, 0.4923f, 0.6707f}},
+     100, true},
 };
 
 /// Color temperature of the white point with gains @p wb_r, @p wb_b: the nearest point of the
@@ -491,11 +499,20 @@ void fillParams(isp21_isp_params_cfg *p, const SensorTuning &t, const Settings &
     awb.gain0_green_r = awb.gain1_green_r = awb.gain2_green_r = wbGain(1.0f);
     awb.gain0_green_b = awb.gain1_green_b = awb.gain2_green_b = wbGain(1.0f);
 
+    // The ISP adds the correction to its input, scaled by alp_y (1024 = 1, by luma, here flat):
+    // out = in + alp_y / 1024 * C * in, so C is the matrix minus identity. With alp_y 0 (or C = M)
+    // there is no correction at all (resp. a doubled image). Like rkaiq, less correction at high
+    // gain, where it mostly amplifies the color noise: 100 % up to 2x, 75 % at 32x.
     isp21_ccm_cfg &ccm = p->others.ccm_cfg;
     ccm.highy_adjust_dis = 1;
     ccm.bound_bit = 0x0a;
+    const auto alpha = (uint16_t)lerp(1024, 768, gainPosition(s.gain, t.gain_unit));
+    for (int i = 0; i < ISP2X_CCM_CURVE_NUM; i++)
+        ccm.alp_y[i] = alpha;
     float m[3][3];
     ccmAt(t, s.ct > 0 ? s.ct : 5000.0f, m);
+    for (int i = 0; i < 3; i++)
+        m[i][i] -= 1.0f;
     ccm.coeff0_r = ccmCoeff(m[0][0]); ccm.coeff1_r = ccmCoeff(m[0][1]); ccm.coeff2_r = ccmCoeff(m[0][2]);
     ccm.coeff0_g = ccmCoeff(m[1][0]); ccm.coeff1_g = ccmCoeff(m[1][1]); ccm.coeff2_g = ccmCoeff(m[1][2]);
     ccm.coeff0_b = ccmCoeff(m[2][0]); ccm.coeff1_b = ccmCoeff(m[2][1]); ccm.coeff2_b = ccmCoeff(m[2][2]);
@@ -579,7 +596,7 @@ int main(int argc, char **argv) {
     }
 
     const SensorTuning &tuning = findTuning(sensor_name);
-    std::cout << "Tuning " << (*tuning.name ? tuning.name : "imx290") << std::endl;
+    std::cout << "Tuning " << (*tuning.name ? tuning.name : "imx462") << std::endl;
 
     // Sensor limits. Exposure in lines, kept within the frame so the frame rate stays, and at
     // least a line (auto exposure scales the current one, 0 would stay 0).

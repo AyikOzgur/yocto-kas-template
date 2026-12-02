@@ -12,7 +12,7 @@ Environment=STREAMER_UDP=@@STREAMER_UDP@@
 Environment=STREAMER_UDP_FORMAT=@@STREAMER_UDP_FORMAT@@
 Environment=STREAMER_EXTRA_ARGS=
 # Override without rebuilding (persistent data partition), e.g.:
-#   echo STREAMER_CODEC=h265 > /var/streamer-service.env
+#   echo STREAMER_CODEC=h264 > /var/streamer-service.env
 # max bitrate in kbps, SRT latency in ms (more survives worse links):
 #   STREAMER_BITRATE=1500
 #   STREAMER_LATENCY=200
