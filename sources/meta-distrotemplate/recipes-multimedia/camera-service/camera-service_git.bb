@@ -1,7 +1,7 @@
 DESCRIPTION = "V4L2 capture service, shares dma-buf frames over unix socket"
 LICENSE = "CLOSED"
 
-SRC_URI = "git://git@github.com/AyikOzgur/camera-service.git;protocol=ssh;branch=main \
+SRC_URI = "git://git@github.com/AyikOzgur/camera-service.git;protocol=ssh;branch=feat/dbus-control-interface \
            file://camera-service.service \
            file://camera-setup.sh \
            file://camera-setup.service \
@@ -12,7 +12,7 @@ SRC_URI = "git://git@github.com/AyikOzgur/camera-service.git;protocol=ssh;branch
 "
 
 # Follow the branch while testing, pin to a commit for releases.
-SRCREV = "02c763f9657e673bf2a058116460699a2330e6cc"
+SRCREV = "e84e628d3ceb9b3e29958cd5e8ab56ee62e0d598"
 PV = "1.0+git"
 
 S = "${WORKDIR}/git"
@@ -20,6 +20,9 @@ S = "${WORKDIR}/git"
 # Default camera, one of the presets in files/cameras/ (installed to /etc/camera/).
 # Can be overridden from local.conf / kas, or at runtime (see the unit file).
 CAMERA ?= "usb-grabber"
+
+# D-Bus control interface (drone.Camera1).
+DEPENDS += "sdbus-c++"
 
 inherit cmake systemd
 
@@ -45,3 +48,5 @@ do_install:append () {
 }
 
 FILES:${PN} += "${systemd_unitdir}/system/camera-service.service ${systemd_unitdir}/system/camera-setup.service"
+# Interface XML (the gateway reads its hints) and the system bus policy.
+FILES:${PN} += "${datadir}/dbus-1"

@@ -15,6 +15,18 @@ public:
     BitrateController(int min_kbps, int max_kbps, int latency_ms)
         : m_min(std::min(min_kbps, max_kbps)), m_max(max_kbps), m_latency(latency_ms), m_kbps(max_kbps) {}
 
+    /// New limits, e.g. over D-Bus. Starts again from the maximum.
+    /// @return Bitrate to use from now on.
+    int setRange(int min_kbps, int max_kbps) {
+        m_min = std::min(min_kbps, max_kbps);
+        m_max = max_kbps;
+        m_kbps = max_kbps;
+        m_clean_seconds = 0;
+        return m_kbps;
+    }
+
+    int kbps() const { return m_kbps; }
+
     /// @return Bitrate to use from now on.
     int update(const LinkStats &link) {
         // SRT drops packets that stay in the send buffer longer than about latency + 20 ms.

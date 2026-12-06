@@ -1,0 +1,15 @@
+[Unit]
+Description=Radio link control, transmit power of the wfb-ng card over D-Bus (drone.RadioLink1)
+After=dbus.service
+
+[Service]
+# Start power in mBm, the same setting and override file as wfb-video.service, e.g.:
+#   echo WFB_TXPOWER=2000 > /var/wfb-video.env
+Environment=WFB_TXPOWER=@@WFB_TXPOWER@@
+EnvironmentFile=-/var/wfb-video.env
+ExecStart=@@BINDIR@@/radio-link --interface wfb0 --txpower ${WFB_TXPOWER}
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

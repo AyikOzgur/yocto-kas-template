@@ -1,0 +1,13 @@
+[Unit]
+Description=Control gateway: the services' D-Bus control for the ground station
+After=network.target dbus.service
+
+[Service]
+# Settings: /etc/drone/gateway.yml. Over the radio through wfb-control-up / -down.service.
+# Runs as root: it calls the services' setters and asks systemd to restart them.
+ExecStart=@@BINDIR@@/control-gateway
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

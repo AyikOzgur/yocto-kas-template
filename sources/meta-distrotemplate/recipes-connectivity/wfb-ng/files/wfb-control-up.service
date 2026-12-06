@@ -1,0 +1,15 @@
+[Unit]
+Description=Drone control over WiFi broadcast (wfb-ng), ground to drone
+# The card is set up by wfb-video.service (monitor mode, channel, keys).
+After=wfb-video.service
+PartOf=wfb-video.service
+
+[Service]
+# Requests of the ground station from radio port 176 (0xB0) to control-gateway (UDP 5621,
+# see /etc/drone/gateway.yml).
+ExecStart=@@BINDIR@@/wfb_rx -K /run/wfb/drone.key -p 176 -c 127.0.0.1 -u 5621 wfb0
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=wfb-video.service

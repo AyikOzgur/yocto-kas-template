@@ -161,6 +161,33 @@ void MppEncoder::setBitrate(int kbps) {
     mpp_enc_cfg_deinit(cfg);
 }
 
+void MppEncoder::setCodec(bool hevc) {
+    if (hevc == m_hevc)
+        return;
+    m_hevc = hevc;
+    close();
+}
+
+void MppEncoder::setGop(int gop) {
+    m_gop = gop;
+    if (!m_ctx)
+        return;
+    MppEncCfg cfg = nullptr;
+    mpp_enc_cfg_init(&cfg);
+    api(m_mpi)->control(ctx(m_ctx), MPP_ENC_GET_CFG, cfg);
+    mpp_enc_cfg_set_s32(cfg, "rc:gop", m_gop > 0 ? m_gop : m_fps);
+    const bool ok = api(m_mpi)->control(ctx(m_ctx), MPP_ENC_SET_CFG, cfg) == MPP_OK;
+    mpp_enc_cfg_deinit(cfg);
+    if (ok) {
+        // Start the new GOP now, the next keyframe is then a whole new GOP away.
+        requestKeyframe();
+        std::cout << "[mpp] gop " << (m_gop > 0 ? m_gop : m_fps) << std::endl;
+    } else {
+        std::cerr << "[mpp] can not set gop " << gop << " while encoding, reopening" << std::endl;
+        close();
+    }
+}
+
 const std::vector<uint8_t> &MppEncoder::encode(int dma_buf_fd, uint32_t length) {
     m_stream.clear();
     if (!m_ctx)

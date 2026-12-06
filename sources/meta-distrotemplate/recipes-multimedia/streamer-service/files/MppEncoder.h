@@ -37,6 +37,15 @@ public:
     void setBitrate(int kbps);
     int bitrate() const { return m_bitrate_kbps; }
 
+    /// H.265 instead of H.264. Closes the encoder when it changes: the next open() uses it.
+    void setCodec(bool hevc);
+    bool hevc() const { return m_hevc; }
+
+    /// Frames between IDR frames, 0: one second. Also while encoding, the next GOP uses it.
+    void setGop(int gop);
+    /// The GOP in use (0 resolved to the frame rate), 0 while closed.
+    int gop() const { return m_ctx ? (m_gop > 0 ? m_gop : m_fps) : 0; }
+
     /** @brief Encode one frame, blocks until the hardware is done.
      *  @param dma_buf_fd YUYV frame, the caller keeps ownership.
      *  @param length Size of the frame in bytes.

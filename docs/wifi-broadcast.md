@@ -162,6 +162,7 @@ shows which ones are busy.
 | Ground script | `tools/wfb-ground.sh` |
 | Radio setup and video on the drone | `sources/meta-distrotemplate/recipes-connectivity/wfb-ng/` (`wfb-video.service`) |
 | MAVLink on the radio | same recipe, `wfb-mavlink-down.service` (radio port 16), `wfb-mavlink-up.service` (radio port 144) |
+| Drone settings on the radio | same recipe, `wfb-control-down.service` (radio port 48), `wfb-control-up.service` (radio port 176), for `control-gateway` (docs/control.md) |
 | MAVLink routing | `sources/meta-distrotemplate/recipes-connectivity/mavlink-router/files/main.conf` |
 | RTL8812EU driver of the drone | `sources/meta-bsptemplate/recipes-kernel/rtl8812eu-driver/` |
 

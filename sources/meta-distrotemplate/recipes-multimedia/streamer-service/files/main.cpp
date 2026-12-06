@@ -11,6 +11,9 @@
 // The encoder only runs while somebody can receive (an SRT client or --udp), its bitrate
 // follows the SRT link between --min-bitrate and --bitrate (BitrateController). Frame size
 // and pixel format come from the frame headers, the frame rate from their arrival times.
+//
+// Control: D-Bus interface drone.Streamer1 (drone.Streamer1.xml) on the system bus, name
+// drone.streamer_service. Codec, bitrate and GOP change while streaming.
 
 #include <algorithm>
 #include <chrono>
@@ -18,6 +21,7 @@
 #include <cstdlib>
 #include <deque>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <thread>
 
@@ -29,6 +33,7 @@
 #include "RtpPacketizer.h"
 #include "SocketClient.h"
 #include "SrtServer.h"
+#include "StreamerDbusControl.h"
 #include "TsMuxer.h"
 #include "UdpSender.h"
 
@@ -90,18 +95,17 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
-    const bool hevc = codec == "h265";
     const bool udp_rtp = udp_format == "rtp";
-    if ((codec != "h264" && !hevc) || (!udp_rtp && udp_format != "ts") || port <= 0 || port > 65535 || latency < 0 || bitrate <= 0 ||
-        min_bitrate <= 0 || gop < 0) {
+    if ((codec != "h264" && codec != "h265") || (!udp_rtp && udp_format != "ts") || port <= 0 || port > 65535 ||
+        latency < 0 || bitrate <= 0 || min_bitrate <= 0 || gop < 0) {
         usage(argv[0]);
         return 1;
     }
 
     // One IDR per second by default (gop 0), new receivers get one right away anyway.
-    MppEncoder encoder(hevc, bitrate, gop);
-    TsMuxer muxer(hevc);
-    RtpPacketizer rtp(hevc);
+    MppEncoder encoder(codec == "h265", bitrate, gop);
+    TsMuxer muxer(encoder.hevc());
+    RtpPacketizer rtp(encoder.hevc());
     SrtServer server;
     BitrateController bitrate_control(min_bitrate, bitrate, latency);
     if (!server.listen(port, latency))
@@ -124,6 +128,45 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    // D-Bus control, streaming goes on without it.
+    StreamerSettings settings{codec, uint32_t(bitrate), uint32_t(min_bitrate), uint32_t(gop)};
+    std::unique_ptr<sdbus::IConnection> bus;
+    std::unique_ptr<StreamerDbusControl> control;
+    try {
+        bus = sdbus::createSystemBusConnection(sdbus::ServiceName{StreamerDbusControl::SERVICE_NAME});
+        control = std::make_unique<StreamerDbusControl>(*bus, settings, port, latency, udp_dest, udp_format);
+        bus->enterEventLoopAsync();
+        std::cout << "D-Bus control: " << StreamerDbusControl::SERVICE_NAME << " on the system bus" << std::endl;
+    } catch (const sdbus::Error &e) {
+        std::cout << "No D-Bus control: " << e.getMessage() << std::endl;
+        control.reset();
+    }
+
+    // Live settings, applied between two frames on this thread.
+    const auto applyChanges = [&] {
+        const auto changed = control ? control->takeSettings() : std::nullopt;
+        if (!changed)
+            return;
+        if (changed->codec != codec) {
+            codec = changed->codec;
+            const bool hevc = codec == "h265";
+            encoder.setCodec(hevc); // reopens with the next frame, starting with an IDR
+            muxer = TsMuxer(hevc);
+            rtp = RtpPacketizer(hevc);
+            std::cout << "codec " << codec << std::endl;
+        }
+        if ((int)changed->gop != gop) {
+            gop = changed->gop;
+            encoder.setGop(gop);
+        }
+        if ((int)changed->bitrate_kbps != bitrate || (int)changed->min_bitrate_kbps != min_bitrate) {
+            bitrate = changed->bitrate_kbps;
+            min_bitrate = changed->min_bitrate_kbps;
+            encoder.setBitrate(bitrate_control.setRange(min_bitrate, bitrate));
+            std::cout << "bitrate " << min_bitrate << " - " << bitrate << " kbps" << std::endl;
+        }
+    };
+
     int frames = 0, encode_errors = 0, send_errors = 0;
     double encode_ms = 0, max_ms = 0;
     size_t bytes = 0;
@@ -131,7 +174,37 @@ int main(int argc, char **argv) {
     // Arrival times of the last frames: the input frame rate, set by the camera.
     std::deque<Clock::time_point> arrivals;
 
+    // Once a second: adapt the bitrate, log, and publish the status.
+    const auto report = [&] {
+        const double elapsed = ms_since(window);
+        if (elapsed < 1000.0)
+            return;
+        const LinkStats link = server.stats();
+        const int target = bitrate_control.update(link);
+        if (target != encoder.bitrate())
+            encoder.setBitrate(target);
+
+        const double fps = frames * 1000.0 / elapsed;
+        const double mbps = bytes * 8 / elapsed / 1000.0;
+        std::cout << fps << " fps | encode " << (frames ? encode_ms / frames : 0) << " ms (max " << max_ms << ") | "
+                  << (frames ? bytes / frames / 1024 : 0) << " KB/frame | " << mbps << " Mbit/s | clients "
+                  << server.clients() << " | link lost " << link.lost << " retrans " << link.retransmitted << "/"
+                  << link.sent << " dropped " << link.dropped << " buffer " << link.send_buffer_ms << " ms rtt "
+                  << link.rtt_ms << " ms -> " << target << " kbps | errors encode " << encode_errors << " send "
+                  << send_errors << std::endl;
+        if (control)
+            control->setStatus({std::round(fps * 10) / 10, uint32_t(encoder.width()), uint32_t(encoder.height()),
+                                uint32_t(target), uint32_t(server.clients())});
+        frames = encode_errors = send_errors = 0;
+        bytes = 0;
+        encode_ms = max_ms = 0;
+        window = Clock::now();
+    };
+
     while (true) {
+        applyChanges();
+        report();
+
         FrameHeader hdr{};
         int fd = -1;
         if (!input.recvFrame(hdr, fd, TIMEOUT_MS)) {
@@ -202,26 +275,6 @@ int main(int argc, char **argv) {
                           [&](const uint8_t *packet, size_t size) { ok &= udp.sendDatagram(packet, size); });
             if (!ok)
                 send_errors++;
-        }
-
-        double elapsed = ms_since(window);
-        if (elapsed >= 1000.0) {
-            const LinkStats link = server.stats();
-            const int target = bitrate_control.update(link);
-            if (target != encoder.bitrate())
-                encoder.setBitrate(target);
-
-            std::cout << frames * 1000.0 / elapsed << " fps | encode " << (frames ? encode_ms / frames : 0)
-                      << " ms (max " << max_ms << ") | " << (frames ? bytes / frames / 1024 : 0)
-                      << " KB/frame | " << bytes * 8 / elapsed / 1000.0 << " Mbit/s | clients "
-                      << server.clients() << " | link lost " << link.lost << " retrans " << link.retransmitted
-                      << "/" << link.sent << " dropped " << link.dropped << " buffer " << link.send_buffer_ms
-                      << " ms rtt " << link.rtt_ms << " ms -> " << target << " kbps | errors encode "
-                      << encode_errors << " send " << send_errors << std::endl;
-            frames = encode_errors = send_errors = 0;
-            bytes = 0;
-            encode_ms = max_ms = 0;
-            window = Clock::now();
         }
     }
 }

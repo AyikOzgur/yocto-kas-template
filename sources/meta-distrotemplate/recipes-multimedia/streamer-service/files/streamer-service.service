@@ -1,9 +1,10 @@
 [Unit]
 Description=Video streamer (SRT, and wfb-ng over UDP)
-After=overlay-service.service network.target
+After=overlay-service.service network.target dbus.service
 Wants=overlay-service.service
 
 [Service]
+# Start values; codec, bitrate and GOP also change while running over D-Bus (drone.Streamer1).
 Environment=STREAMER_PORT=@@STREAMER_PORT@@
 Environment=STREAMER_CODEC=@@STREAMER_CODEC@@
 Environment=STREAMER_BITRATE=@@STREAMER_BITRATE@@

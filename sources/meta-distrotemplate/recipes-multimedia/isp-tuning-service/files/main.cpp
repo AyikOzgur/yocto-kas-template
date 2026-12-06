@@ -14,9 +14,9 @@
 //
 // The ISP only measures statistics when they are configured at its stream start, so this
 // service has to be ready before camera-service starts streaming: it tells systemd
-// (Type=notify, ordered before camera-service), and exits as soon as the statistics stop
-// (ISP stopped), to be ready again for the next start. Started while the ISP already runs,
-// it still applies the fixed settings with a daylight white balance.
+// (Type=notify, ordered before camera-service). Later stream stops and starts (capture
+// restarts) it follows through the ISP's stream events, the ISP waits for it. Started while
+// the ISP already runs, it still applies the fixed settings with a daylight white balance.
 
 #include <algorithm>
 #include <climits>
@@ -155,6 +155,11 @@ const double AWB_NEUTRAL_LOG = 0.3;
 
 // Statistics come with every frame (16 ms at 60 fps), a longer gap means the ISP stopped.
 const int STATS_TIMEOUT_MS = 500;
+
+// ISP stream start / stop events of the params node, from the vendor kernel's
+// include/uapi/linux/rk-isp1-config.h (CIFISP_V4L2_EVENT_STREAM_START / _STOP).
+const uint32_t EVENT_STREAM_START = V4L2_EVENT_PRIVATE_START + 1;
+const uint32_t EVENT_STREAM_STOP = V4L2_EVENT_PRIVATE_START + 2;
 const int NUM_BUFFERS = 4;
 
 struct Settings {
@@ -646,6 +651,16 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    // With these events the ISP waits for this service at every stream stop and start (as for
+    // Rockchip's rkaiq), so a capture restart (e.g. camera-service changing the size) gets
+    // the statistics configured again.
+    for (uint32_t type : {EVENT_STREAM_START, EVENT_STREAM_STOP}) {
+        v4l2_event_subscription sub{};
+        sub.type = type;
+        if (xioctl(params_fd, VIDIOC_SUBSCRIBE_EVENT, &sub) < 0)
+            std::cout << "Can not subscribe to the ISP stream events: " << strerror(errno) << std::endl;
+    }
+
     // Params buffers the driver gave back. The first one queued after REQBUFS is only kept
     // for the next ISP start, so the configuration is sent twice at the beginning.
     std::vector<unsigned> free_params;
@@ -672,16 +687,56 @@ int main(int argc, char **argv) {
     sendParams(0);
     notifyReady();
 
+    // For the next ISP start: new params buffers (the driver takes the first one queued after
+    // REQBUFS as the start configuration), which needs the old ones unmapped.
+    auto restartParams = [&]() {
+        for (const Buffer &b : params_bufs)
+            munmap(b.data, b.length);
+        params_bufs.clear();
+        free_params.clear();
+        if (!setupQueue(params_fd, V4L2_BUF_TYPE_META_OUTPUT, params_bufs) ||
+            xioctl(params_fd, VIDIOC_STREAMON, &params_type) < 0)
+            return false;
+        for (unsigned i = 0; i < params_bufs.size(); i++)
+            free_params.push_back(i);
+        sendParams(0);
+        sendParams(0);
+        return true;
+    };
+
     std::cout << "isp-tuning-service running" << std::endl;
     int frames = 0, frames_without_ae = 0;
-    bool started = false;
+    bool started = false, params_on = true;
     while (true) {
         // Waits for the ISP to start, then expects statistics with every frame.
-        pollfd pfd{stats_fd, POLLIN, 0};
-        if (poll(&pfd, 1, started ? STATS_TIMEOUT_MS : -1) <= 0) {
+        pollfd pfds[2] = {{stats_fd, POLLIN, 0}, {params_fd, POLLPRI, 0}};
+        if (poll(pfds, 2, started ? STATS_TIMEOUT_MS : -1) <= 0) {
             std::cout << "No ISP statistics in " << STATS_TIMEOUT_MS << " ms, ISP stopped" << std::endl;
             return 1;
         }
+        if (pfds[1].revents & POLLPRI) {
+            v4l2_event ev{};
+            while (xioctl(params_fd, VIDIOC_DQEVENT, &ev) == 0) {
+                if (ev.type == EVENT_STREAM_STOP && params_on) {
+                    // The ISP stop waits for the params stream to go off.
+                    xioctl(params_fd, VIDIOC_STREAMOFF, &params_type);
+                    params_on = false;
+                    started = false;
+                    std::cout << "ISP stopped, waiting for its next start" << std::endl;
+                } else if (ev.type == EVENT_STREAM_START && !params_on) {
+                    // The ISP start waits for the params stream and its first buffer.
+                    if (!restartParams()) {
+                        std::cout << "Can not restart the ISP params: " << strerror(errno) << std::endl;
+                        return 1;
+                    }
+                    params_on = true;
+                    frames = frames_without_ae = 0;
+                    std::cout << "ISP started, params configured" << std::endl;
+                }
+            }
+        }
+        if (!(pfds[0].revents & POLLIN))
+            continue;
         started = true;
         v4l2_buffer buf{};
         buf.type = V4L2_BUF_TYPE_META_CAPTURE;

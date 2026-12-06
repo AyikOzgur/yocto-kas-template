@@ -17,6 +17,11 @@ SRC_URI = "file://main.cpp \
            file://RtpPacketizer.h \
            file://RtpPacketizer.cpp \
            file://streamer-service.service \
+           file://StreamerDbusControl.h \
+           file://StreamerDbusControl.cpp \
+           file://streamer1-adaptor.h \
+           file://drone.Streamer1.xml \
+           file://drone.streamer_service.conf \
            file://FrameHeader.h \
            file://SocketClient.h \
            file://SocketClient.cpp \
@@ -38,7 +43,10 @@ STREAMER_UDP ?= "127.0.0.1:5600"
 # Format sent there: rtp (PixelPilot on Android, and tools/wfb-ground.sh) or ts (MPEG-TS).
 STREAMER_UDP_FORMAT ?= "rtp"
 
-DEPENDS = "rockchip-mpp srt"
+# D-Bus control (drone.Streamer1). streamer1-adaptor.h is generated from drone.Streamer1.xml,
+# after changing the XML:
+#   sdbus-c++-xml2cpp drone.Streamer1.xml --adaptor=streamer1-adaptor.h
+DEPENDS = "rockchip-mpp srt sdbus-c++"
 
 # MPP needs the vendor kernel (/dev/mpp_service).
 COMPATIBLE_MACHINE = "radxa-zero-3w"
@@ -49,12 +57,14 @@ inherit systemd
 do_compile() {
     ${CXX} ${CXXFLAGS} ${LDFLAGS} -std=c++17 -O2 \
         ${S}/main.cpp ${S}/MppEncoder.cpp ${S}/TsMuxer.cpp ${S}/SrtServer.cpp ${S}/UdpSender.cpp ${S}/RtpPacketizer.cpp \
-        ${S}/SocketClient.cpp \
-        -o ${B}/streamer-service -lpthread -lrockchip_mpp -lsrt
+        ${S}/SocketClient.cpp ${S}/StreamerDbusControl.cpp \
+        -o ${B}/streamer-service -lpthread -lrockchip_mpp -lsrt -lsdbus-c++
 }
 
 do_install() {
     install -D -m 0755 ${B}/streamer-service ${D}${bindir}/streamer-service
+    install -D -m 0644 ${S}/drone.Streamer1.xml ${D}${datadir}/dbus-1/interfaces/drone.Streamer1.xml
+    install -D -m 0644 ${S}/drone.streamer_service.conf ${D}${datadir}/dbus-1/system.d/drone.streamer_service.conf
 
     install -d ${D}${systemd_unitdir}/system
     install -m 0644 ${S}/streamer-service.service ${D}${systemd_unitdir}/system
@@ -72,4 +82,4 @@ do_install() {
 SYSTEMD_SERVICE:${PN} = "streamer-service.service"
 SYSTEMD_AUTO_ENABLE = "enable"
 
-FILES:${PN} += "${systemd_unitdir}/system/streamer-service.service"
+FILES:${PN} += "${systemd_unitdir}/system/streamer-service.service ${datadir}/dbus-1"

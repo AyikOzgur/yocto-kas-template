@@ -1,0 +1,70 @@
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<!--
+  Control interface of streamer-service.
+  Bus name:    drone.streamer_service
+  Object path: /drone/streamer_service
+
+  After editing, regenerate streamer1-adaptor.h (command in streamer-service_1.0.bb) and
+  update StreamerDbusControl. The drone.* annotations are hints for the ground station's
+  UI, the service checks the values itself.
+-->
+<node>
+  <interface name="drone.Streamer1">
+    <!-- Encoder settings, applied while streaming, not kept over a restart (the unit's
+         STREAMER_* settings are the start values). -->
+    <property name="Codec" type="s" access="readwrite">
+      <annotation name="drone.Description" value="Video codec. H.265 gives a better picture at the same bitrate; receivers pick it up at the next keyframe"/>
+      <annotation name="drone.Choices" value="h264,h265"/>
+    </property>
+    <property name="BitrateKbps" type="u" access="readwrite">
+      <annotation name="drone.Description" value="Bitrate, the maximum while the SRT link adapts it"/>
+      <annotation name="drone.Range" value="200..20000"/>
+      <annotation name="drone.Unit" value="kbps"/>
+    </property>
+    <property name="MinBitrateKbps" type="u" access="readwrite">
+      <annotation name="drone.Description" value="Lowest bitrate the SRT link adaptation goes to; equal to the bitrate keeps it fixed"/>
+      <annotation name="drone.Range" value="100..20000"/>
+      <annotation name="drone.Unit" value="kbps"/>
+    </property>
+    <property name="Gop" type="u" access="readwrite">
+      <annotation name="drone.Description" value="Frames from one keyframe to the next (join and recovery time), 0: one second"/>
+      <annotation name="drone.Range" value="0..600"/>
+      <annotation name="drone.Unit" value="frames"/>
+    </property>
+
+    <!-- Fixed at start (unit file). -->
+    <property name="SrtPort" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <property name="SrtLatencyMs" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <!-- "<ip>:<port>" the video also goes to (wfb_tx), empty: SRT only. -->
+    <property name="UdpDestination" type="s" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+    <!-- rtp or ts. -->
+    <property name="UdpFormat" type="s" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+    </property>
+
+    <!-- Status over the last second, no change signals: read them when needed. -->
+    <property name="Fps" type="d" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="false"/>
+    </property>
+    <property name="Width" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="false"/>
+    </property>
+    <property name="Height" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="false"/>
+    </property>
+    <!-- Bitrate the SRT link adaptation currently sets. -->
+    <property name="TargetKbps" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="false"/>
+    </property>
+    <property name="SrtClients" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="false"/>
+    </property>
+  </interface>
+</node>

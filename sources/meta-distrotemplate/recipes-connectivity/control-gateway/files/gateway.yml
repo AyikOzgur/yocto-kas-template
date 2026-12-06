@@ -1,0 +1,13 @@
+# control-gateway settings. Every key is here, with its default; override with drop-ins in
+# /etc/drone/gateway.d/ or /var/lib/drone/gateway.d/ (docs/control.md).
+radio:
+  # Requests from the ground: wfb_rx of radio port 0xB0 (wfb-control-up.service) sends them here.
+  listen: "127.0.0.1:5621"
+  # Replies and state to the ground: wfb_tx of radio port 0x30 (wfb-control-down.service).
+  send: "127.0.0.1:5620"
+  # Longer messages go in fragments, one wfb-ng packet each.
+  max_datagram: 1200
+# How often the state of every component (config revision, status) goes to the ground.
+state_period_ms: 1000
+# A component that does not answer in this time fails the request.
+request_timeout_ms: 2000

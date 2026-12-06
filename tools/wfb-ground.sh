@@ -3,7 +3,8 @@
 # channel, receives the video with wfb_rx and plays it with low latency: RTP (H.264 / H.265,
 # streamer-service's default) or MPEG-TS (older images), the first packet tells. MAVLink goes
 # both ways on the same adapter: QGroundControl connects by itself (UDP 14550), the adapter
-# transmits its commands (only an adapter that can inject, e.g. RTL8812AU / RTL8812EU).
+# transmits its commands (only an adapter that can inject, e.g. RTL8812AU / RTL8812EU). The drone's
+# settings too, through control-gateway (docs/control.md): UDP 5621 out, 5620 in.
 #
 #   tools/wfb-ground.sh [interface]      default: the first USB Wi-Fi adapter
 #
@@ -41,6 +42,11 @@ GCS_PORT=14550
 MAVLINK_RX_PORT=14551
 MAVLINK_TX_PORT=14552
 MAVLINK_LOG=/tmp/wfb-ground-mavlink.log
+# Drone settings (control-gateway, docs/control.md): replies arrive on one port, requests go
+# out from the other.
+CONTROL_RX_PORT=5620
+CONTROL_TX_PORT=5621
+CONTROL_LOG=/tmp/wfb-ground-control.log
 
 # svpcom's RTL8812EU driver at the commit of the drone image (rtl8812eu-driver recipe).
 RTL8812EU_GIT=https://github.com/svpcom/rtl8812eu.git
@@ -228,6 +234,18 @@ while True:
 " &
 PIDS+=($!)
 echo "MAVLink on udp://127.0.0.1:$GCS_PORT (QGroundControl), statistics in $MAVLINK_LOG"
+
+# Drone settings, the other end of wfb-control-down / -up.service: replies and state from radio
+# port 48 (0x30), requests on radio port 176 (0xB0), like MAVLink every packet twice at MCS 1.
+: >"$CONTROL_LOG"
+# shellcheck disable=SC2024
+sudo wfb_rx -K "$KEYS/gs.key" -p 48 -c 127.0.0.1 -u $CONTROL_RX_PORT "$IFACE" >>"$CONTROL_LOG" 2>&1 &
+PIDS+=($!)
+# shellcheck disable=SC2024
+sudo wfb_tx -K "$KEYS/gs.key" -u $CONTROL_TX_PORT -p 176 -B 20 -G long -S 0 -L 0 -M 1 -k 1 -n 2 "$IFACE" \
+    >>"$CONTROL_LOG" 2>&1 &
+PIDS+=($!)
+echo "Drone settings: control-gateway on udp://127.0.0.1:$CONTROL_TX_PORT, replies on $CONTROL_RX_PORT"
 
 # What the drone sends, from its first video packet: MPEG-TS (sync byte 0x47) or RTP
 # (version 2) with payload type 96 (H.264) or 97 (H.265), streamer-service --udp-format.
